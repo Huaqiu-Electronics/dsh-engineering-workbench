@@ -6,16 +6,17 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import gerberToSvg from 'gerber-to-svg'
 import { unzipSync } from 'fflate'
-import { parseCsv, groupBomRows } from '../../hardware-artifacts/src/bom.ts'
+import { parseCsv, groupBomRows } from './bom-csv.ts'
 import { quoteBoard } from './price.mjs'
 import { apply as navigation } from './tool.mjs'
 import { validSnapshot } from './bom-snapshot.ts'
+import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
 const route = '/api/v1/engineering-workbench/manufacture'
 const isLayer = name => /\.(gbr|ger|g[bt][clmops]|gko|gm\d+|g\d+|drl|xln)$/i.test(name)
-const fields = ['MPN','Mpn','Manufacturer Part Number','型号','制造商料号','Manufacturer','品牌','Huaqiu PN','华秋料号']
+const fields = [...mpnFields,...manufacturerFields,...descriptionFields,'Huaqiu PN','华秋料号']
 const pendingSaves=new Map()
 async function readSavedBom(file){
   let info
@@ -70,6 +71,7 @@ export async function searchOffers(tools, query, signal) {
   const offers = await supply.execute({parts:candidates.map(p => ({manufacturer_id:p.manufacturer.id,mpn:p.mpn}))}, {signal})
   return { candidates:candidates.map(p => ({
     mpn:p.mpn, manufacturer:p.manufacturer.name, manufacturerId:p.manufacturer.id, package:p.package, huaqiuPn:p.huaqiuPn,
+    description:p.description,
     offers:offers.filter(o => o.manufacturerId === p.manufacturer.id && o.mpn.toUpperCase() === p.mpn.toUpperCase())
       .map(o => ({ vendor:o.vendorName || o.vendor, sku:o.sku, stock:o.stock, moq:o.moq, priceBreaks:o.priceBreaks }))
   })) }
@@ -115,7 +117,7 @@ export async function manufacture(ctx, input, signal) {
     try{return {...await exportText(hardware,source,'bom',signal),saved,warning}}
     catch(e){
       if(!saved || signal.aborted)throw e
-      return {rows:saved.lines.map(l=>l.row),saved,warning:'无法重新生成原理图 BOM，当前显示上次保存的版本。'+e.message}
+      return {rows:saved.lines.filter(l=>!l.row.manual).map(l=>l.row.source??l.row),saved,warning:'无法重新生成原理图 BOM，当前显示上次保存的版本。'+e.message}
     }
   }
   if (source.kind !== 'pcb') throw new Error('请选择 PCB 文件。')
