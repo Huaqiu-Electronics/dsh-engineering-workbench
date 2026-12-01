@@ -16,12 +16,13 @@ describe('manufacturing pricing',()=>{
     expect(matchRow({...row,value:'10k'},[part]).selected).toBeUndefined()
   })
   it('calls both named tools and associates offers with the manufacturer and MPN',async()=>{
-    const execute=vi.fn().mockResolvedValueOnce({items:[{mpn:'ABC2',manufacturer:{id:'2',name:'ACME'}}]})
+    const execute=vi.fn().mockResolvedValueOnce({items:[{mpn:'ABC2',manufacturer:{id:'2',name:'ACME'},description:'32-bit MCU'}]})
       .mockResolvedValueOnce([{mpn:'ABC2',manufacturerId:'2',stock:25,priceBreaks:[]},{mpn:'ABC2',manufacturerId:'3'}])
     const get=vi.fn(()=>({execute}))
     const result=await searchOffers({get},'ABC2',new AbortController().signal)
     expect(get.mock.calls).toEqual([['search_hqsch_parts'],['get_hqsch_supply_chain']])
     expect(result.candidates[0].offers).toHaveLength(1)
+    expect(result.candidates[0].description).toBe('32-bit MCU')
     expect(execute.mock.calls[1]?.[0]).toEqual({parts:[{manufacturer_id:'2',mpn:'ABC2'}]})
   })
   it('uses the selected board, cm dimensions, assembly sides and physical pads',()=>{

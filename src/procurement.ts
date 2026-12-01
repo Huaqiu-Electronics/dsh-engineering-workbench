@@ -1,4 +1,5 @@
 import { loadBom, type BomRecord } from '../../dsh-hardware-ui/src/client/transport'
+import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine } from './bom-rows'
 import type { SavedBom } from './bom-snapshot'
 
 export interface Offer {
@@ -9,12 +10,10 @@ export interface Offer {
   priceBreaks: {breakMin?: number; breakMax?: number | null; prices: {rmb?: number|null; cny?: number|null}}[]
 }
 export interface Candidate {
-  mpn:string; manufacturer:string; manufacturerId:string; package?:string; huaqiuPn?:string; offers:Offer[]
+  mpn:string; manufacturer:string; manufacturerId:string; package?:string; huaqiuPn?:string; description?:string; offers:Offer[]
 }
-export interface Matching { candidates:Candidate[]; selected?:Candidate; error?:string }
+export interface Matching { candidates:Candidate[]; selected?:Candidate; pending?:Candidate; error?:string }
 export type MatchTable = Record<string, Matching>
-export const rowKey = (r:BomRecord) => r.references.join(', ')
-export const originalMpn = (r:BomRecord) => r.fields.MPN || r.fields.Mpn || r.fields['Manufacturer Part Number'] || r.fields['制造商料号'] || r.fields['型号'] || ''
 export function searchTerm(r:BomRecord) {
   const pkg = r.footprint.split(':').pop() || ''
   const size = pkg.match(/(?:^|_)(\d{4})(?:_|$)/)?.[1]
@@ -24,7 +23,7 @@ export function searchTerm(r:BomRecord) {
 }
 export function matchRow(r:BomRecord,candidates:Candidate[]):Matching {
   const mpn = (originalMpn(r) || r.value).trim().toUpperCase()
-  const maker = (r.fields.Manufacturer || r.fields['品牌'])?.trim().toUpperCase()
+  const maker = manufacturerOf(r).trim().toUpperCase()
   const pn = (r.fields['Huaqiu PN'] || r.fields['华秋料号'])?.trim().toUpperCase()
   const exact = candidates.filter(p => (!maker || maker === p.manufacturer?.trim().toUpperCase())
     && (pn ? pn === p.huaqiuPn?.toUpperCase() : p.mpn.toUpperCase() === mpn))
@@ -44,15 +43,15 @@ export function bestOffer(part:Candidate, demand:number) {
   })
   return choices.sort((a,b) => a.cost-b.cost)[0]
 }
-const identity = (p:Candidate) => JSON.stringify([p.manufacturerId,p.mpn])
-export function basket(rows:readonly BomRecord[], matches:MatchTable, quantity:number) {
+export const identity = (p:Candidate) => JSON.stringify([p.manufacturerId,p.mpn.toUpperCase()])
+export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:number) {
   const demand = new Map<string,{part:Candidate;count:number}>()
   const included = rows.filter(r => !r.dnp)
   for (const row of included) {
     const part = matches[rowKey(row)]?.selected
     if (!part) continue
     const id = identity(part)
-    demand.set(id,{part,count:(demand.get(id)?.count || 0)+row.quantity*quantity})
+    demand.set(id,{part,count:(demand.get(id)?.count || 0)+demandFor(row,quantity)})
   }
   const prices = new Map([...demand].map(([id,{part,count}]) => [id,bestOffer(part,count)]))
   const priceFor = (part?:Candidate) => part && prices.get(identity(part))
